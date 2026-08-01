@@ -1,0 +1,920 @@
+{
+  "name": "Lead Generation & Outreach Engine (Free Tier)",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Lead Generation & Outreach Engine (free tier)",
+        "formDescription": "OpenStreetMap + Gemini. No paid APIs, no card required.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Business Category",
+              "placeholder": "dentists",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "City",
+              "placeholder": "Manchester, UK",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Max Results",
+              "fieldType": "number",
+              "placeholder": "20"
+            },
+            {
+              "fieldLabel": "Minimum Listing Signal",
+              "fieldType": "number",
+              "placeholder": "2"
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        -1744,
+        448
+      ],
+      "id": "b4e07d3f-bb8b-4cba-a946-73992a77068c",
+      "name": "Lead Search Form",
+      "webhookId": "c9e4d2b3-5f6a-4b71-8c92-3d4e5f6a7b8c"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "runId",
+              "value": "={{ $now.format('yyyyLLdd-HHmmss') }}-{{ $execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "category",
+              "value": "={{ $json['Business Category'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "city",
+              "value": "={{ $json['City'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f4",
+              "name": "maxResults",
+              "value": "={{ Number($json['Max Results']) || 20 }}",
+              "type": "number"
+            },
+            {
+              "id": "f5",
+              "name": "minSignal",
+              "value": "={{ Number($json['Minimum Listing Signal']) || 2 }}",
+              "type": "number"
+            },
+            {
+              "id": "f6",
+              "name": "llmModel",
+              "value": "gemini-2.5-flash",
+              "type": "string"
+            },
+            {
+              "id": "f7",
+              "name": "senderName",
+              "value": "Ihsan Mehmood",
+              "type": "string"
+            },
+            {
+              "id": "f8",
+              "name": "senderCompany",
+              "value": "Humaitec",
+              "type": "string"
+            },
+            {
+              "id": "f9",
+              "name": "senderOffer",
+              "value": "automation and AI workflows that cut manual admin work for small businesses",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1520,
+        448
+      ],
+      "id": "b2b7a3b4-e212-48db-b9c0-d3d66cac3b06",
+      "name": "Run Config"
+    },
+    {
+      "parameters": {
+        "url": "https://nominatim.openstreetmap.org/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.city }}"
+            },
+            {
+              "name": "format",
+              "value": "json"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "LeadEngineBot/1.0 (n8n automation assessment project)"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1296,
+        448
+      ],
+      "id": "e8d5f9ff-a4c4-4208-93aa-ece8aff5e09e",
+      "name": "Nominatim: Geocode City",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Maps a plain-English category to OpenStreetMap tag filters, then builds an\n// Overpass QL query bounded to the city returned by Nominatim.\n//\n// OSM tags are a controlled vocabulary, so \"dentists\" has to become\n// amenity=dentist. Unknown categories fall back to a case-insensitive regex\n// across the five tag keys that carry business types.\n\nconst cfg = $('Run Config').first().json;\nconst geo = $input.first().json;\n\nconst place = Array.isArray(geo) ? geo[0] : geo;\nif (!place || !place.boundingbox) {\n  throw new Error(`Could not geocode city \"${cfg.city}\". Try a more specific name, e.g. \"Manchester, UK\".`);\n}\n\n// Nominatim returns [south, north, west, east]; Overpass wants (s,w,n,e)\nconst [south, north, west, east] = place.boundingbox.map(Number);\nconst bbox = `${south},${west},${north},${east}`;\n\nconst MAP = {\n  dentist: [['amenity', 'dentist']],\n  dentists: [['amenity', 'dentist']],\n  doctor: [['amenity', 'doctors']],\n  doctors: [['amenity', 'doctors']],\n  clinic: [['amenity', 'clinic']],\n  pharmacy: [['amenity', 'pharmacy']],\n  veterinary: [['amenity', 'veterinary']],\n  vet: [['amenity', 'veterinary']],\n  cafe: [['amenity', 'cafe']],\n  cafes: [['amenity', 'cafe']],\n  'coffee shop': [['amenity', 'cafe']],\n  'coffee shops': [['amenity', 'cafe']],\n  restaurant: [['amenity', 'restaurant']],\n  restaurants: [['amenity', 'restaurant']],\n  bar: [['amenity', 'bar']],\n  pub: [['amenity', 'pub']],\n  bakery: [['shop', 'bakery']],\n  hotel: [['tourism', 'hotel']],\n  hotels: [['tourism', 'hotel']],\n  gym: [['leisure', 'fitness_centre']],\n  gyms: [['leisure', 'fitness_centre']],\n  'fitness centre': [['leisure', 'fitness_centre']],\n  hairdresser: [['shop', 'hairdresser']],\n  'hair salon': [['shop', 'hairdresser']],\n  barber: [['shop', 'hairdresser']],\n  'beauty salon': [['shop', 'beauty']],\n  spa: [['leisure', 'spa']],\n  plumber: [['craft', 'plumber']],\n  plumbers: [['craft', 'plumber']],\n  electrician: [['craft', 'electrician']],\n  electricians: [['craft', 'electrician']],\n  builder: [['craft', 'builder']],\n  carpenter: [['craft', 'carpenter']],\n  'car repair': [['shop', 'car_repair']],\n  garage: [['shop', 'car_repair']],\n  'car wash': [['amenity', 'car_wash']],\n  'estate agent': [['office', 'estate_agent']],\n  'real estate': [['office', 'estate_agent']],\n  accountant: [['office', 'accountant']],\n  accountants: [['office', 'accountant']],\n  lawyer: [['office', 'lawyer']],\n  solicitor: [['office', 'lawyer']],\n  'law firm': [['office', 'lawyer']],\n  insurance: [['office', 'insurance']],\n  'travel agency': [['shop', 'travel_agency']],\n  florist: [['shop', 'florist']],\n  optician: [['shop', 'optician']],\n  butcher: [['shop', 'butcher']],\n  supermarket: [['shop', 'supermarket']],\n  'pet shop': [['shop', 'pet']],\n  'driving school': [['amenity', 'driving_school']],\n  school: [['amenity', 'school']],\n  nursery: [['amenity', 'kindergarten']],\n  kindergarten: [['amenity', 'kindergarten']],\n  laundry: [['shop', 'laundry']],\n  'dry cleaning': [['shop', 'dry_cleaning']],\n  jeweller: [['shop', 'jewelry']],\n  bookshop: [['shop', 'books']],\n  'furniture store': [['shop', 'furniture']],\n  'clothing store': [['shop', 'clothes']],\n  'coworking space': [['amenity', 'coworking_space']],\n};\n\nconst key = cfg.category.toLowerCase().trim();\nlet filters = MAP[key] || MAP[key.replace(/s$/, '')] || null;\nlet matchedTag = true;\n\nif (!filters) {\n  // Unknown category: regex across the tag keys that describe business type.\n  matchedTag = false;\n  const safe = key.replace(/[\"\\\\]/g, '');\n  filters = [\n    ['amenity', safe, true],\n    ['shop', safe, true],\n    ['craft', safe, true],\n    ['office', safe, true],\n    ['leisure', safe, true],\n  ];\n}\n\nconst clauses = [];\nfor (const [k, v, isRegex] of filters) {\n  const sel = isRegex ? `[\"${k}\"~\"${v}\",i]` : `[\"${k}\"=\"${v}\"]`;\n  // nwr = node + way + relation in one go\n  clauses.push(`  nwr${sel}(${bbox});`);\n}\n\nconst query = `[out:json][timeout:60];\n(\n${clauses.join('\\n')}\n);\nout center tags ${Math.min(cfg.maxResults * 3, 200)};`;\n\nreturn [{\n  json: {\n    ...cfg,\n    overpassQuery: query,\n    bbox,\n    resolvedPlace: place.display_name,\n    matchedKnownTag: matchedTag,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1072,
+        448
+      ],
+      "id": "358e4565-08a9-4a3f-9bf6-e93b32e1db9e",
+      "name": "Build Overpass Query"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://overpass-api.de/api/interpreter",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "LeadEngineBot/1.0 (n8n automation assessment project)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "data",
+              "value": "={{ $json.overpassQuery }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -848,
+        448
+      ],
+      "id": "4661cc05-0da6-4e30-baa5-74688cfa7938",
+      "name": "Overpass: Search OpenStreetMap",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Flattens the Overpass response.\n//\n// Big free-tier win: OpenStreetMap often carries contact:email directly in the\n// tags, so a slice of leads arrive already contactable and never need scraping\n// at all. Google Places never returns an email.\n\nconst cfg = $('Build Overpass Query').first().json;\nconst response = $input.first().json;\nconst elements = response.elements || [];\n\nfunction addressFrom(t) {\n  const parts = [\n    [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '),\n    t['addr:city'] || t['addr:suburb'] || '',\n    t['addr:postcode'] || '',\n  ].filter(Boolean);\n  return parts.join(', ');\n}\n\nfunction clean(url) {\n  if (!url) return null;\n  const u = String(url).trim();\n  if (!u) return null;\n  return /^https?:\\/\\//i.test(u) ? u : `https://${u}`;\n}\n\n// OSM has no ratings. This is a transparency proxy, NOT a review score: how\n// completely the business has filled in its own listing. A business that has\n// published a website, email, phone and opening hours is demonstrably more\n// switched on than one with a name and nothing else.\nfunction signalScore(t) {\n  let s = 0;\n  if (t.website || t['contact:website']) s += 1;\n  if (t.phone || t['contact:phone']) s += 1;\n  if (t.email || t['contact:email']) s += 1;\n  if (t.opening_hours) s += 1;\n  if (t['addr:street']) s += 1;\n  return s;\n}\n\nconst out = [];\n\nfor (const el of elements) {\n  const t = el.tags || {};\n  const name = (t.name || '').trim();\n  if (!name) continue;   // unnamed nodes are useless as leads\n\n  out.push({\n    json: {\n      run_id: cfg.runId,\n      place_id: `${el.type}/${el.id}`,\n      business_name: name,\n      address: addressFrom(t),\n      website: clean(t.website || t['contact:website']),\n      phone: t.phone || t['contact:phone'] || null,\n      email: (t.email || t['contact:email'] || '').toLowerCase().trim() || null,\n      email_source: (t.email || t['contact:email']) ? 'osm_tag' : null,\n      rating: null,                 // OSM carries no review data\n      review_count: null,\n      rating_source: 'none (OpenStreetMap has no ratings)',\n      signal_score: signalScore(t),\n      opening_hours: t.opening_hours || '',\n      category: t.amenity || t.shop || t.craft || t.office || t.leisure || cfg.category,\n      osm_url: `https://www.openstreetmap.org/${el.type}/${el.id}`,\n    },\n  });\n}\n\nif (!out.length) {\n  return [{ json: { _empty: true, run_id: cfg.runId, note: `Overpass returned no named results for \"${cfg.category}\" in ${cfg.city}` } }];\n}\n\n// Best-signal first, then cap. Overpass has no relevance ordering of its own.\nout.sort((a, b) => b.json.signal_score - a.json.signal_score);\nreturn out.slice(0, cfg.maxResults);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -624,
+        448
+      ],
+      "id": "b6a6bab5-42d3-43db-97b8-4c505ba06ef0",
+      "name": "Normalise OSM Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Stage 1 qualification on free metadata only, before any website fetch or LLM\n// call. Same ordering logic as the paid version: cheap rules first, first\n// failure wins.\n//\n// The rating gate is replaced by a signal-score gate because OSM has no\n// reviews. This is the one genuine capability loss versus Google Places, and it\n// is labelled as such in every stored row rather than quietly faked.\n\nconst cfg = $('Build Overpass Query').first().json;\nconst seen = new Set();\nconst out = [];\n\nfor (const item of $input.all()) {\n  const b = { ...item.json };\n\n  if (b._empty) { out.push({ json: b }); continue; }\n\n  let status = 'QUALIFIED';\n  let reason = '';\n\n  const key = b.place_id || `${b.business_name}|${b.address}`.toLowerCase();\n\n  if (seen.has(key)) {\n    status = 'SKIPPED_DUPLICATE';\n    reason = 'already seen in this run';\n  } else {\n    seen.add(key);\n\n    if (b.signal_score < cfg.minSignal) {\n      status = 'SKIPPED_LOW_SIGNAL';\n      reason = `listing completeness ${b.signal_score}/5 below threshold ${cfg.minSignal}`;\n    } else if (!b.website && !b.email) {\n      status = 'SKIPPED_NO_WEBSITE';\n      reason = 'no website and no email on the OSM record';\n    }\n  }\n\n  out.push({ json: { ...b, status, reason } });\n}\n\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        448
+      ],
+      "id": "457529ce-bf70-40b6-8c62-6e4dbf89728c",
+      "name": "Qualify Leads (Stage 1)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-qual",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "QUALIFIED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -176,
+        448
+      ],
+      "id": "87601c05-4ea0-4fef-aba9-747675816d16",
+      "name": "IF: Passed Stage 1?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Three-way split before enrichment.\n//\n// OSM sometimes hands us contact:email directly. Those leads skip the scrape\n// entirely - no HTTP request, no rate-limit wait. On a typical run that is a\n// meaningful slice, and it is free.\n\nconst out = [];\nfor (const item of $input.all()) {\n  const b = item.json;\n  if (b.status !== 'QUALIFIED') continue;\n  out.push({ json: { ...b, needs_scrape: !b.email && !!b.website } });\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        48,
+        368
+      ],
+      "id": "cbbb3faf-1dac-4cbf-8e72-e7eb3b0421a8",
+      "name": "Route: Needs Scraping?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-scrape",
+              "leftValue": "={{ $json.needs_scrape }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        272,
+        368
+      ],
+      "id": "71806480-4039-4eab-8586-03d1aaa1038d",
+      "name": "IF: Needs Scraping?"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.website }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (compatible; LeadEngineBot/1.0 (n8n automation assessment project))"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          },
+          "redirect": {
+            "redirect": {}
+          },
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "html"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        496,
+        304
+      ],
+      "id": "339a2930-0d12-4ab9-b672-8ac74682666c",
+      "name": "Fetch Website HTML",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Email discovery + page context + prompt assembly.\n//\n// Pairing note: the HTTP node runs with alwaysOutputData + neverError, so it\n// emits exactly one item per input item in order. That makes index matching\n// against the scrape subset safe. Remove either setting and this breaks.\n\nconst cfg = $('Build Overpass Query').first().json;\nconst source = $('Route: Needs Scraping?')\n  .all()\n  .filter((i) => i.json.needs_scrape)\n  .map((i) => i.json);\n\nconst responses = $input.all();\n\nconst BLOCK_SUBSTRINGS = [\n  'sentry.io', 'wixpress.com', 'example.com', 'yourdomain', 'domain.com',\n  'godaddy', 'squarespace', 'core-js', 'polyfill', '@2x',\n];\nconst BLOCK_SUFFIXES = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.css', '.js'];\nconst PREFERRED = ['owner', 'founder', 'director', 'manager', 'hello', 'contact', 'info', 'enquiries', 'sales'];\n\nfunction extractEmails(html) {\n  const found = new Set();\n  const mailto = html.match(/mailto:([^\"'?>\\s]+)/gi) || [];\n  mailto.forEach((m) => found.add(m.replace(/^mailto:/i, '')));\n  const loose = html.match(/[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}/g) || [];\n  loose.forEach((m) => found.add(m));\n\n  return [...found]\n    .map((e) => e.trim().replace(/[.,;:]+$/, '').toLowerCase())\n    .filter((e) => e.split('@').length === 2 && e.length <= 120)\n    .filter((e) => !BLOCK_SUBSTRINGS.some((s) => e.includes(s)))\n    .filter((e) => !BLOCK_SUFFIXES.some((s) => e.endsWith(s)));\n}\n\nfunction bestEmail(emails, website) {\n  if (!emails.length) return null;\n  let domain = '';\n  try { domain = new URL(website).hostname.replace(/^www\\./, '').toLowerCase(); } catch (e) { domain = ''; }\n  const sameDomain = domain ? emails.filter((e) => e.split('@')[1].endsWith(domain)) : [];\n  const pool = sameDomain.length ? sameDomain : emails;\n  for (const prefix of PREFERRED) {\n    const hit = pool.find((e) => e.split('@')[0].startsWith(prefix));\n    if (hit) return hit;\n  }\n  return pool[0];\n}\n\nfunction pageContext(html) {\n  const s = html.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style[\\s\\S]*?<\\/style>/gi, ' ');\n  const title = (s.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '';\n  const desc =\n    (s.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']+)[\"']/i) || [])[1] ||\n    (s.match(/<meta[^>]+property=[\"']og:description[\"'][^>]+content=[\"']([^\"']+)[\"']/i) || [])[1] || '';\n  const headings = (s.match(/<h[12][^>]*>([\\s\\S]*?)<\\/h[12]>/gi) || []).slice(0, 6).map((h) => h.replace(/<[^>]+>/g, ' '));\n  const paras = (s.match(/<p[^>]*>([\\s\\S]*?)<\\/p>/gi) || []).slice(0, 12)\n    .map((p) => p.replace(/<[^>]+>/g, ' ')).filter((p) => p.trim().length > 40);\n  return {\n    title: title.replace(/\\s+/g, ' ').trim().slice(0, 200),\n    description: desc.replace(/\\s+/g, ' ').trim().slice(0, 400),\n    snippet: [...headings, ...paras].join(' | ').replace(/\\s+/g, ' ').trim().slice(0, 1500),\n  };\n}\n\nreturn source.map((lead, i) => {\n  const b = { ...lead };\n  const resp = responses[i] ? responses[i].json : {};\n  const html = typeof resp.html === 'string' ? resp.html : '';\n\n  if (resp.error || !html) {\n    b.scrape_error = resp.error ? String(resp.error).slice(0, 200) : 'empty or non-HTML response';\n  } else {\n    b.scrape_error = '';\n    const ctx = pageContext(html);\n    b.site_title = ctx.title;\n    b.site_description = ctx.description;\n    b.site_snippet = ctx.snippet;\n    const found = bestEmail(extractEmails(html), b.website);\n    if (found) { b.email = found; b.email_source = 'website_scrape'; }\n  }\n\n  if (!b.email) {\n    b.status = 'NO_EMAIL_FOUND';\n    b.reason = b.scrape_error || 'no address found on site';\n  }\n\n  return { json: b };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        304
+      ],
+      "id": "4e0a6507-c82c-43ee-b4ca-78cb1e2a2642",
+      "name": "Extract Email from Site"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-email",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        944,
+        304
+      ],
+      "id": "f86afd05-934c-4f1b-bf00-6970e0fc822a",
+      "name": "IF: Email Found?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1168,
+        224
+      ],
+      "id": "c94bbef7-f8d6-48b5-b1c7-560667485c74",
+      "name": "Merge Contactable Leads"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prompt assembly, shared by both the scraped and the OSM-tag-email branches,\n// so the LLM node stays a dumb transport rather than a wall of expressions.\n\nconst cfg = $('Build Overpass Query').first().json;\n\nconst SYSTEM = [\n  'You write short, human cold outreach emails on behalf of a small automation consultancy.',\n  'You are given real facts about a business taken from OpenStreetMap and their own website.',\n  '',\n  'Rules:',\n  '- Reference ONE concrete detail from their website or listing. Never invent facts.',\n  '- If the supplied context is thin, anchor on their category and location instead of guessing specifics.',\n  '- Never mention ratings or reviews. You have no review data and must not imply you do.',\n  '- 90-130 words in the body. Plain language. No buzzwords, no \"I hope this email finds you well\", no exclamation marks, no em dashes.',\n  '- One clear, low-friction ask at the end.',\n  '- Subject line under 8 words, looks like a person typed it.',\n  '',\n  'Respond with ONLY a JSON object matching this shape:',\n  '{\"subject\": \"...\", \"body\": \"...\", \"angle\": \"one sentence on why this angle was chosen\", \"pain_points\": [\"...\", \"...\"]}',\n].join('\\n');\n\nreturn $input.all().map((item) => {\n  const b = { ...item.json };\n\n  const context = [\n    `Business name: ${b.business_name}`,\n    `Category: ${b.category || 'unknown'}`,\n    `Location: ${b.address || cfg.city}`,\n    `Website: ${b.website || 'none'}`,\n    b.opening_hours ? `Published opening hours: ${b.opening_hours}` : '',\n    b.site_title ? `Website title: ${b.site_title}` : '',\n    b.site_description ? `Meta description: ${b.site_description}` : '',\n    b.site_snippet ? `Website copy (excerpt): ${b.site_snippet}` : '',\n    !b.site_snippet ? 'No website copy available - anchor on category and location only.' : '',\n  ].filter(Boolean).join('\\n');\n\n  b.aiSystem = SYSTEM;\n  b.aiPrompt = `${context}\n\nThe sender is ${cfg.senderName} from ${cfg.senderCompany}, who offers ${cfg.senderOffer}.\n\nInfer 2 plausible operational pain points for a business of this type and size, then write the email.`;\n\n  return { json: b };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1392,
+        224
+      ],
+      "id": "982ee2b8-be94-4e5b-a411-fe8699e07b7a",
+      "name": "Build AI Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Run Config').first().json.llmModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ systemInstruction: { parts: [ { text: $json.aiSystem } ] }, contents: [ { role: 'user', parts: [ { text: $json.aiPrompt } ] } ], generationConfig: { temperature: 0.7, maxOutputTokens: 900, responseMimeType: 'application/json' } }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 2,
+              "batchInterval": 4000
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1616,
+        224
+      ],
+      "id": "758c3b81-cd61-467d-b667-8cb4fb96537c",
+      "name": "Gemini: Generate Email",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "V1yyVKS2HMBEtYF5",
+          "name": "Supabase"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gemini is asked for responseMimeType: application/json, so output should be\n// clean JSON. \"Should\" is not \"will\", so parsing still strips fences and falls\n// back to a {...} match, then to a deterministic template built from real data.\n\nconst cfg = $('Build Overpass Query').first().json;\nconst leads = $('Build AI Prompt').all().map((i) => i.json);\nconst responses = $input.all();\n\nfunction parseJson(raw) {\n  let text = String(raw || '').trim();\n  text = text.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  try {\n    return JSON.parse(text);\n  } catch (e) {\n    const match = text.match(/\\{[\\s\\S]*\\}/);\n    if (!match) throw new Error('no JSON object in model output');\n    return JSON.parse(match[0]);\n  }\n}\n\nfunction template(b) {\n  const where = b.address ? b.address.split(',').pop().trim() : cfg.city;\n  return {\n    subject: `quick thought on ${b.business_name}`,\n    body: `Hi,\\n\\nI came across ${b.business_name} while looking at ${b.category || 'business'} listings in ${where}.\\n\\nMost places your size lose hours a week to enquiries, booking admin and follow-ups that could run themselves. That is the part I work on: ${cfg.senderOffer}.\\n\\nWorth a ten minute call to see if any of it applies to you?\\n\\n${cfg.senderName}\\n${cfg.senderCompany}`,\n    angle: 'Template fallback: anchored on category and location.',\n    pain_points: ['manual enquiry handling', 'follow-up admin'],\n  };\n}\n\nreturn leads.map((lead, i) => {\n  const b = { ...lead };\n  const resp = responses[i] ? responses[i].json : {};\n\n  try {\n    if (resp.error) throw new Error(JSON.stringify(resp.error).slice(0, 150));\n\n    const cand = (resp.candidates || [])[0];\n    if (!cand) {\n      const fb = resp.promptFeedback ? JSON.stringify(resp.promptFeedback) : 'no candidates returned';\n      throw new Error(fb.slice(0, 150));\n    }\n    if (cand.finishReason && cand.finishReason !== 'STOP') {\n      throw new Error(`finishReason ${cand.finishReason}`);\n    }\n\n    const text = ((cand.content || {}).parts || []).map((p) => p.text || '').join('');\n    const parsed = parseJson(text);\n    if (!parsed.subject || !parsed.body) throw new Error('empty subject or body');\n\n    b.email_subject = String(parsed.subject).slice(0, 150);\n    b.email_body = String(parsed.body);\n    b.personalisation_angle = String(parsed.angle || '');\n    b.pain_points = (parsed.pain_points || []).join('; ');\n    b.generated_by = `gemini:${cfg.llmModel}`;\n  } catch (err) {\n    const t = template(b);\n    b.email_subject = t.subject;\n    b.email_body = t.body;\n    b.personalisation_angle = t.angle;\n    b.pain_points = t.pain_points.join('; ');\n    b.generated_by = `template-fallback (${err.message})`;\n  }\n\n  return { json: b };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        224
+      ],
+      "id": "aa56e5d7-4f3c-49ac-8b39-be615665e0ff",
+      "name": "Parse AI Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Outreach simulation. Nothing is sent. A real RFC-822 message is assembled and\n// stored so formatting can be inspected; going live means replacing this node\n// with a Gmail / Send Email node.\n\nconst cfg = $('Build Overpass Query').first().json;\n\nreturn $input.all().map((item) => {\n  const b = { ...item.json };\n  const slug = b.business_name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);\n\n  b.status = 'EMAIL_QUEUED';\n  b.reason = `queued -> ${slug}.eml (via ${b.email_source})`;\n  b.eml = [\n    `To: ${b.email}`,\n    `From: ${cfg.senderName} <outreach@${cfg.senderCompany.toLowerCase()}.example>`,\n    `Subject: ${b.email_subject}`,\n    `Date: ${new Date().toUTCString()}`,\n    `X-Lead-Engine-Run: ${b.run_id}`,\n    'X-Lead-Engine-Simulated: true',\n    'Content-Type: text/plain; charset=\"utf-8\"',\n    '',\n    b.email_body,\n  ].join('\\n');\n  b.simulated_at = new Date().toISOString();\n\n  return { json: b };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2064,
+        224
+      ],
+      "id": "c4f10162-912f-4c59-8444-10f4a7266378",
+      "name": "Simulate Outreach Send"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        2288,
+        352
+      ],
+      "id": "9557e074-90e8-436c-87d0-ec28f69a30af",
+      "name": "Merge All Outcomes"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Single flattening point for every branch. Skipped leads are stored too - a\n// pipeline that only saves its wins cannot tell you why it stopped finding any.\n\nconst COLUMNS = [\n  'run_id', 'processed_at', 'place_id', 'business_name', 'category', 'address',\n  'website', 'email', 'email_source', 'phone', 'signal_score', 'rating',\n  'rating_source', 'status', 'reason', 'email_subject', 'email_body',\n  'personalisation_angle', 'pain_points', 'generated_by', 'osm_url',\n];\n\nconst now = new Date().toISOString();\n\nreturn $input.all()\n  .filter((item) => !item.json._empty)\n  .map((item) => {\n    const b = item.json;\n    const row = {};\n    for (const c of COLUMNS) {\n      const v = b[c];\n      row[c] = (v === null || v === undefined) ? '' : String(v);\n    }\n    row.processed_at = now;\n    return { json: row };\n  });"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2512,
+        368
+      ],
+      "id": "9e48e411-0b04-4f39-a722-0331e3e7dc65",
+      "name": "Build Sheet Row"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1yuRrqaQIvduRgOoqvfPwv0a_fLYMDuPDlvbmojmPeaA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2736,
+        368
+      ],
+      "id": "6b17aa2a-89c3-45bf-bca1-6a877c8b45b1",
+      "name": "Google Sheets: Append Leads",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "NIlfVtVLE6QDm7l1",
+          "name": "Append leads"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Build Overpass Query').first().json;\nconst rows = $('Build Sheet Row').all().map((i) => i.json);\n\nconst counts = {};\nconst sources = {};\nfor (const r of rows) {\n  counts[r.status] = (counts[r.status] || 0) + 1;\n  // Only count sources for leads we actually queued. Counting them across\n  // skipped rows makes \"where did our addresses come from\" meaningless.\n  if (r.status === 'EMAIL_QUEUED' && r.email_source) {\n    sources[r.email_source] = (sources[r.email_source] || 0) + 1;\n  }\n}\n\nconst lines = Object.entries(counts).sort((a, b) => b[1] - a[1])\n  .map(([s, n]) => `  ${s.padEnd(22)} ${n}`);\n\nreturn [{\n  json: {\n    run_id: cfg.runId,\n    query: `${cfg.category} in ${cfg.city}`,\n    resolved_to: cfg.resolvedPlace,\n    matched_known_osm_tag: cfg.matchedKnownTag,\n    total_processed: rows.length,\n    emails_queued: counts.EMAIL_QUEUED || 0,\n    email_sources: sources,\n    counts,\n    api_cost: 'GBP 0.00 - Nominatim, Overpass and Gemini free tier',\n    log: [`Run ${cfg.runId} complete - ${rows.length} leads processed`, ...lines].join('\\n'),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2960,
+        368
+      ],
+      "id": "3e0aa4d3-e1fe-4c6b-b866-a49f68d06de0",
+      "name": "Run Summary"
+    },
+    {
+      "parameters": {
+        "content": "## Zero-cost stack\n\n| Service | Cost | Key needed |\n|---|---|---|\n| Nominatim | free | none |\n| Overpass API | free | none |\n| Gemini | free tier | free key, no card |\n| Google Sheets | free | OAuth |\n\n**No credit card anywhere in this workflow.**",
+        "height": 260,
+        "width": 460,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1760,
+        16
+      ],
+      "id": "c300b4e0-814c-470c-a36d-4a230b534b52",
+      "name": "Note: free"
+    },
+    {
+      "parameters": {
+        "content": "## The one real tradeoff\n\nOpenStreetMap has **no ratings**. There is no free source of Google review data.\n\nSo the rating gate becomes a **listing signal score** (0-5): how completely the business filled in website, email, phone, opening hours and address.\n\nThis is a proxy for how switched-on a business is, not a review score. Every stored row records `rating_source` saying so - the gap is labelled, not faked.",
+        "height": 280,
+        "width": 500,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -656,
+        672
+      ],
+      "id": "4b14a667-c5f3-49b0-b8e2-84f18d821de8",
+      "name": "Note: tradeoff"
+    },
+    {
+      "parameters": {
+        "content": "## Free-tier win\n\nOSM often carries `contact:email` **directly in the tags**.\n\nThose leads skip scraping entirely - no HTTP request, no rate-limit wait. Google Places never returns an email at all.\n\n`email_source` records whether each address came from `osm_tag` or `website_scrape`.",
+        "height": 240,
+        "width": 440,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a225d7ab-8df3-4553-abf3-d9f92a6cb205",
+      "name": "Note: win"
+    },
+    {
+      "parameters": {
+        "content": "## Gemini free tier\n\n`responseMimeType: application/json` forces structured output at the API level, so parsing is more reliable than prompt-only JSON.\n\nBatched 2 at a time with a 4s gap to stay inside free-tier rate limits.\n\nTemplate fallback still covers 429s.",
+        "height": 240,
+        "width": 420,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        -144
+      ],
+      "id": "fd7268d3-6c5c-410a-a773-ea031c4d15a9",
+      "name": "Note: gemini"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Lead Search Form": {
+      "main": [
+        [
+          {
+            "node": "Run Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Config": {
+      "main": [
+        [
+          {
+            "node": "Nominatim: Geocode City",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nominatim: Geocode City": {
+      "main": [
+        [
+          {
+            "node": "Build Overpass Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Overpass Query": {
+      "main": [
+        [
+          {
+            "node": "Overpass: Search OpenStreetMap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Overpass: Search OpenStreetMap": {
+      "main": [
+        [
+          {
+            "node": "Normalise OSM Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise OSM Response": {
+      "main": [
+        [
+          {
+            "node": "Qualify Leads (Stage 1)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify Leads (Stage 1)": {
+      "main": [
+        [
+          {
+            "node": "IF: Passed Stage 1?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Passed Stage 1?": {
+      "main": [
+        [
+          {
+            "node": "Route: Needs Scraping?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge All Outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route: Needs Scraping?": {
+      "main": [
+        [
+          {
+            "node": "IF: Needs Scraping?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Needs Scraping?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Website HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge Contactable Leads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch Website HTML": {
+      "main": [
+        [
+          {
+            "node": "Extract Email from Site",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Email from Site": {
+      "main": [
+        [
+          {
+            "node": "IF: Email Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Email Found?": {
+      "main": [
+        [
+          {
+            "node": "Merge Contactable Leads",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge All Outcomes",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Contactable Leads": {
+      "main": [
+        [
+          {
+            "node": "Build AI Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Generate Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Generate Email": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "Simulate Outreach Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simulate Outreach Send": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outcomes",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge All Outcomes": {
+      "main": [
+        [
+          {
+            "node": "Build Sheet Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Sheet Row": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: Append Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Append Leads": {
+      "main": [
+        [
+          {
+            "node": "Run Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "25101b5a-4fe4-485e-a8f9-5c51cfdf985b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0f1559eaa2403ae0402e5d29db5d6876f8f7c41001326479197fe40159c5a11c"
+  },
+  "id": "8sWcvYNLpcpBd9hH",
+  "tags": []
+}
